@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="490" viewBox="0 0 1120 490" role="img" aria-labelledby="title description">
+  <title id="title">Подключение KY-037 к ESP32</title>
+  <desc id="description">VCC к 3V3, GND к GND, AO к GPIO34. DO свободен. ESP32 подключена по USB к Mac.</desc>
+  <defs>
+    <style>
+      text { font-family: Arial, sans-serif; fill: #202e40 }
+      .title { font-size: 32px; font-weight: 700 }
+      .sub { font-size: 15px; fill: #52637b }
+      .device { font-size: 22px; font-weight: 700 }
+      .pin { font-size: 18px; font-weight: 700 }
+      .wire-label { font-size: 14px; font-weight: 700 }
+      .wire { stroke-width: 4; stroke-linecap: round; fill: none }
+      .terminal { stroke-width: 2; fill: #fff }
+    </style>
+  </defs>
+  <rect width="1120" height="490" fill="#f2f6fb"/>
+  <text x="52" y="59" class="title">Подключение KY-037 к ESP32</text>
+  <text x="53" y="90" class="sub">Сверяй контакты по маркировке на своих платах</text>
+
+  <rect x="53" y="131" width="249" height="301" rx="18" fill="#fff" stroke="#c1d1e4"/>
+  <text x="77" y="171" class="device">KY-037</text>
+  <text x="77" y="193" class="sub">Модуль микрофона</text>
+  <text x="279" y="239" text-anchor="end" class="pin">VCC / +</text>
+  <text x="279" y="290" text-anchor="end" class="pin">GND / G</text>
+  <text x="279" y="341" text-anchor="end" class="pin">AO / A0</text>
+  <text x="279" y="392" text-anchor="end" class="pin" style="fill:#687b93">DO / D0</text>
+
+  <rect x="593" y="131" width="286" height="301" rx="18" fill="#fff" stroke="#c1d1e4"/>
+  <text x="620" y="171" class="device">ESP32 DevKit</text>
+  <text x="620" y="193" class="sub">ESP32-WROOM-32</text>
+  <text x="620" y="239" class="pin">3V3</text>
+  <text x="620" y="290" class="pin">GND</text>
+  <text x="620" y="341" class="pin">GPIO34 / IO34</text>
+
+  <path d="M302 233 H593" stroke="#bc3d51" class="wire"/>
+  <path d="M302 284 H593" stroke="#39485d" class="wire"/>
+  <path d="M302 335 H593" stroke="#2865ac" class="wire"/>
+  <path d="M302 386 H343" stroke="#9aaac0" stroke-dasharray="4 6" stroke-width="2" fill="none"/>
+  <text x="447" y="223" class="wire-label" text-anchor="middle" style="fill:#a02d46">Питание 3,3 В</text>
+  <text x="447" y="274" class="wire-label" text-anchor="middle">Общая земля</text>
+  <text x="447" y="325" class="wire-label" text-anchor="middle" style="fill:#2865ac">Аналоговый сигнал</text>
+  <text x="357" y="391" class="sub">Свободен</text>
+  <g stroke="#bc3d51"><circle cx="302" cy="233" r="5" class="terminal"/><circle cx="593" cy="233" r="5" class="terminal"/></g>
+  <g stroke="#39485d"><circle cx="302" cy="284" r="5" class="terminal"/><circle cx="593" cy="284" r="5" class="terminal"/></g>
+  <g stroke="#2865ac"><circle cx="302" cy="335" r="5" class="terminal"/><circle cx="593" cy="335" r="5" class="terminal"/></g>
+  <circle cx="302" cy="386" r="5" class="terminal" stroke="#9aaac0"/>
+
+  <rect x="960" y="247" width="108" height="76" rx="14" fill="#e1eafa" stroke="#c1d1e4"/>
+  <text x="1014" y="293" text-anchor="middle" class="device">Mac</text>
+  <path d="M879 284 H960" stroke="#52637b" stroke-width="3" fill="none"/>
+  <text x="919" y="273" class="wire-label" text-anchor="middle">USB</text>
+</svg>
