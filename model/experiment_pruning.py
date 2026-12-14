@@ -1,6 +1,6 @@
 import argparse
+import json
 from pathlib import Path
-from time import perf_counter_ns
 
 import experiment as exp
 import numpy as np
@@ -8,6 +8,7 @@ from tensorflow.lite.python import schema_py_generated as schema
 
 CHANNELS = 32
 EPOCHS = 15
+VARIANTS = ("baseline_fp32", "baseline_int8", "pruned_fp32", "pruned_int8")
 
 
 def model_ops(path):
@@ -90,41 +91,30 @@ def fine_tune(model, waves, x, y, train_ids, val_ids, seed):
     return best_epoch
 
 
-def compare_latency(models):
-    timings = {name: [] for name in models}
-    for engine, windows in models.values():
-        input_id = engine.get_input_details()[0]["index"]
-        for index in range(exp.WARMUPS):
-            engine.set_tensor(input_id, windows[index % len(windows)][None, ...])
-            engine.invoke()
-    for block in range(exp.BLOCKS):
-        names = list(models)
-        if block % 2:
-            names.reverse()
-        for name in names:
-            engine, windows = models[name]
-            input_id = engine.get_input_details()[0]["index"]
-            for index in range(exp.RUNS):
-                window = windows[(block * exp.RUNS + index) % len(windows)]
-                engine.set_tensor(input_id, window[None, ...])
-                start = perf_counter_ns()
-                engine.invoke()
-                timings[name].append((perf_counter_ns() - start) / 1_000)
-    return timings
+def metric_row(truth, predicted, timings):
+    result = exp.scores(truth, predicted)
+    return {
+        "test_windows": len(truth),
+        "macro_f1": result["macro_f1"],
+        "accuracy": result["accuracy"],
+        **{f"recall_{label}": recall for label, recall in zip(exp.LABELS, result["recall"])},
+        "other_as_event": sum(result["confusion"][2][:2]),
+        "other_windows": sum(result["confusion"][2]),
+        "timed_invocations": len(timings),
+        **exp.quantiles(timings),
+    }
 
 
 def run(data, baseline, models):
     if baseline.resolve() == models.resolve():
         raise ValueError("Choose a separate output directory for the pruned models.")
-    waves, y, folds, _, _ = exp.load_data(data)
+    waves, y, folds, files, categories = exp.load_data(data)
     x = np.stack([exp.logmel(wave) for wave in waves])
     models.mkdir(parents=True, exist_ok=True)
-    predictions = {name: np.full(len(y), -1) for name in (
-        "baseline FP32", "pruned FP32 before fine-tuning", "pruned FP32",
-        "baseline INT8", "pruned INT8",
-    )}
-    times = {name: [] for name in ("baseline INT8", "pruned INT8")}
-    sizes = {name: [] for name in times}
+    predictions = {name: np.full(len(y), -1) for name in VARIANTS}
+    before_tuning = np.full(len(y), -1)
+    times = {name: [] for name in VARIANTS}
+    model_info, by_fold = {}, []
     for fold in range(1, 6):
         val_fold = fold % 5 + 1
         train_ids = np.flatnonzero((folds != fold) & (folds != val_fold))
@@ -133,50 +123,67 @@ def run(data, baseline, models):
         exp.tf.keras.backend.clear_session()
         seed = exp.SEED + fold
         exp.tf.keras.utils.set_random_seed(seed)
-        original, original_engine = restore_model(baseline / f"fold{fold}_fp32.tflite")
-        predictions["baseline FP32"][test_ids] = exp.evaluate(original_engine, x[test_ids])
-        np.testing.assert_array_equal(
-            original(x[test_ids], training=False).numpy().argmax(axis=1),
-            predictions["baseline FP32"][test_ids],
-        )
+        original_fp32 = baseline / f"fold{fold}_fp32.tflite"
+        original_int8 = baseline / f"fold{fold}_int8.tflite"
+        original, original_engine = restore_model(original_fp32)
         smaller = prune(original)
-        predictions["pruned FP32 before fine-tuning"][test_ids] = (
-            smaller(x[test_ids], training=False).numpy().argmax(axis=1)
-        )
+        before_tuning[test_ids] = smaller(x[test_ids], training=False).numpy().argmax(axis=1)
         epoch = fine_tune(smaller, waves, x, y, train_ids, val_ids, seed)
         paths = {mode: models / f"fold{fold}_{mode}.tflite" for mode in ("fp32", "int8")}
         exp.export_pair(smaller, x[train_ids], paths)
-        predictions["pruned FP32"][test_ids] = exp.evaluate(exp.make_interpreter(paths["fp32"]), x[test_ids])
-
-        engines = {}
-        original_int8 = baseline / f"fold{fold}_int8.tflite"
         assert [opcode for opcode, _ in model_ops(paths["int8"])] == [
             opcode for opcode, _ in model_ops(original_int8)
         ]
-        for name, path in zip(times, (original_int8, paths["int8"])):
-            engine = exp.make_interpreter(path)
-            assert all(np.dtype(tensor["dtype"]).kind != "f" for tensor in engine.get_tensor_details())
+        variants = dict(zip(VARIANTS, (original_fp32, original_int8, paths["fp32"], paths["int8"])))
+        engines = {"baseline_fp32": original_engine}
+        engines.update({name: exp.make_interpreter(path) for name, path in variants.items()
+                        if name != "baseline_fp32"})
+        features = {}
+        for name, engine in engines.items():
+            mode = name.rsplit("_", 1)[1]
             input_details, output_details = engine.get_input_details()[0], engine.get_output_details()[0]
             assert input_details["shape"].tolist() == [1, *exp.INPUT_SHAPE]
             assert output_details["shape"].tolist() == [1, len(exp.LABELS)]
-            assert input_details["dtype"] == output_details["dtype"] == np.int8
-            windows = exp.prepare(x[test_ids], input_details)
-            predictions[name][test_ids] = exp.evaluate(engine, windows)
-            sizes[name].append(path.stat().st_size)
-            engines[name] = engine, windows
-        for name, latencies in compare_latency(engines).items():
+            dtype = np.int8 if mode == "int8" else np.float32
+            assert input_details["dtype"] == output_details["dtype"] == dtype
+            evidence = exp.tensor_evidence(engine, mode)
+            info = {
+                "parameters": (smaller if name.startswith("pruned_") else original).count_params(),
+                "tflite_bytes": variants[name].stat().st_size,
+                "conv2_activation_pair_bytes": evidence["pair_activation_bytes"],
+            }
+            assert model_info.setdefault(name, info) == info
+            features[name] = exp.prepare(x[test_ids], input_details)
+            predictions[name][test_ids] = exp.evaluate(engine, features[name])
+        np.testing.assert_array_equal(
+            original(x[test_ids], training=False).numpy().argmax(axis=1),
+            predictions["baseline_fp32"][test_ids],
+        )
+        fold_times = exp.timestamped_inference(fold, engines, features)
+        for name, latencies in fold_times.items():
             times[name].extend(latencies)
-        fold_f1 = {
-            name: exp.scores(y[test_ids], pred[test_ids])["macro_f1"] for name, pred in predictions.items()
-        }
-        print(f"Fold {fold}, validation selected epoch {epoch}: {fold_f1}", flush=True)
+            by_fold.append({
+                "test_fold": fold, "validation_fold": val_fold, "variant": name,
+                "fine_tune_epoch": epoch if name.startswith("pruned_") else "",
+                **metric_row(y[test_ids], predictions[name][test_ids], latencies),
+            })
+        print(f"Fold {fold} complete, selected fine-tuning epoch {epoch}", flush=True)
 
+    assert all(np.all(pred >= 0) for pred in [*predictions.values(), before_tuning])
+    metrics = [
+        {"variant": name, **model_info[name], **metric_row(y, pred, times[name])}
+        for name, pred in predictions.items()
+    ]
+    exp.write_csv(models / "metrics.csv", metrics)
+    exp.write_csv(models / "fold_metrics.csv", by_fold)
+    exp.write_csv(models / "predictions.csv", [
+        {"fold": folds[i], "file": file, "category": categories[i], "truth": exp.LABELS[y[i]],
+         **{name: exp.LABELS[pred[i]] for name, pred in predictions.items()},
+         "pruned_fp32_before_tuning": exp.LABELS[before_tuning[i]]}
+        for i, file in enumerate(files)
+    ])
     print(f"{exp.host_processor()}, TFLite single thread", flush=True)
-    for name, pred in predictions.items():
-        assert np.all(pred >= 0)
-        print(name, exp.scores(y, pred), flush=True)
-        if name in times:
-            print(f"  bytes per fold: {sizes[name]}, invoke: {exp.quantiles(times[name])}", flush=True)
+    print(json.dumps(metrics, indent=2), flush=True)
 
 
 if __name__ == "__main__":

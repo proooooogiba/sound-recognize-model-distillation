@@ -2,7 +2,7 @@
 
 KY-037 передаёт звуковой сигнал, а ESP32 распознаёт хлопок, стук по дереву или другой звук. Результат появляется в USB-консоли как `event=clap`, `event=knock` или `event=other`.
 
-[Отчёт ДЗ1](report.pdf) · [Обзор проекта](docs/overview.pptx)
+[Отчёт ДЗ1](report.pdf) · [Отчёт ДЗ2](docs/hw2-report.md) · [Обзор проекта](docs/overview.pptx)
 
 ## Подключение
 
@@ -73,3 +73,5 @@ python model/experiment_pruning.py
 [experiment.py](model/experiment.py) обучает CNN на пяти фолдах ESC-50 и сохраняет модели FP32 и INT8 в `model/results/models/`. Диапазоны INT8 калибруются на обучающих окнах.
 
 [experiment_pruning.py](model/experiment_pruning.py) оставляет 32 из 48 каналов последнего свёрточного слоя по сумме абсолютных значений весов. Затем скрипт дообучает сеть, квантизирует её в INT8 и сохраняет модели в `model/results/pruned/`.
+
+Итоги эксперимента приведены в [отчёте ДЗ2](docs/hw2-report.md). Опубликованы [сводные метрики](docs/hw2-results/metrics.csv), [метрики по фолдам](docs/hw2-results/fold_metrics.csv) и [предсказания по всем записям](docs/hw2-results/predictions.csv).

@@ -261,7 +261,9 @@ def timestamped_inference(fold, engines, features):
             engine.invoke()
 
     for block in range(BLOCKS):
-        modes = ("fp32", "int8") if (fold + block) % 2 else ("int8", "fp32")
+        modes = list(engines)
+        if (fold + block) % 2 == 0:
+            modes.reverse()
         for mode in modes:
             engine = engines[mode]
             windows = features[mode]
