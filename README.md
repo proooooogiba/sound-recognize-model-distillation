@@ -56,3 +56,20 @@ idf.py -p /dev/cu.usbserial-XXXX flash monitor
 АЦП снимает сигнал с `GPIO34` при 24 кГц. Фильтр оставляет поток 8 кГц. Когда уровень превышает порог, прошивка собирает окно 500 мс, включая 125 мс до срабатывания. Log-mel признаки поступают в INT8-модель TensorFlow Lite Micro. На время одного распознавания чтение АЦП приостанавливается.
 
 Файл [model.tflite](main/model.tflite) содержит модель `fold5_int8.tflite` из эксперимента ДЗ2 на [ESC‑50](https://github.com/karolpiczak/ESC-50). Прошивка встраивает готовую модель при сборке, поэтому Python для её запуска на ESP32 не нужен. Качество распознавания с конкретным экземпляром KY‑037 зависит от аналогового сигнала и требует проверки на стенде.
+
+## Обучение и сжатие модели
+
+Для эксперимента нужен Python 3.12. Запускай команды из корня репозитория.
+
+```sh
+python3.12 -m venv model/.venv
+source model/.venv/bin/activate
+python -m pip install -r model/requirements.txt
+python model/fetch_esc50.py
+python model/experiment.py
+python model/experiment_pruning.py
+```
+
+[experiment.py](model/experiment.py) обучает CNN на пяти фолдах ESC-50 и сохраняет модели FP32 и INT8 в `model/results/models/`. Диапазоны INT8 калибруются на обучающих окнах.
+
+[experiment_pruning.py](model/experiment_pruning.py) оставляет 32 из 48 каналов последнего свёрточного слоя по сумме абсолютных значений весов. Затем скрипт дообучает сеть, квантизирует её в INT8 и сохраняет модели в `model/results/pruned/`.
